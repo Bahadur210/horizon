@@ -1,0 +1,689 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Horizon Solver</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Instrument layout: image stage on the left, parameter rail and readout on the right. */
+:root{
+  --bg:#f2f3f5; --panel:#ffffff; --line:#d8dbe0; --fg:#15181d; --dim:#636b78;
+  --accent:#b4531a;      /* fitted curve, primary action */
+  --mark:#0f6e8c;        /* horizon marks */
+  --obj:#7a3fa8;         /* object mark */
+  --warn:#9a6700; --bad:#a3271f; --good:#1d6b3f;
+  --stage:#20242c;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#13161b; --panel:#191d24; --line:#2c323c; --fg:#e8eaee; --dim:#98a1b0;
+  --accent:#e8893f; --mark:#49b6d6; --obj:#b98de0;
+  --warn:#e0b44a; --bad:#e8705f; --good:#5fc48a; --stage:#0c0e12;
+  color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#13161b; --panel:#191d24; --line:#2c323c; --fg:#e8eaee; --dim:#98a1b0;
+  --accent:#e8893f; --mark:#49b6d6; --obj:#b98de0;
+  --warn:#e0b44a; --bad:#e8705f; --good:#5fc48a; --stage:#0c0e12;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);margin:0;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-block:18px 28px;font-size:14px;line-height:1.5}
+h1{font-size:19px;font-weight:600;margin:0;letter-spacing:-.01em}
+.sub{color:var(--dim);font-size:12.5px;margin:2px 0 0}
+header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;
+  max-width:1400px;margin:0 auto 14px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;max-width:1400px;margin:0 auto;align-items:start}
+@media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px}
+#stageWrap{position:relative;background:var(--stage);border-radius:10px;overflow:hidden;
+  border:1px solid var(--line);min-width:0}
+#stage{display:block;width:100%;height:68vh;min-height:340px;touch-action:none;cursor:crosshair}
+#drop{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  flex-direction:column;gap:10px;color:#9aa4b4;text-align:center;padding:24px;pointer-events:none}
+#drop strong{color:#cdd5e0;font-weight:600;font-size:15px}
+#drop.hide{display:none}
+.bar{position:absolute;left:0;right:0;bottom:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;
+  padding:8px 10px;background:color-mix(in srgb,var(--stage) 86%,transparent);
+  border-top:1px solid color-mix(in srgb,#fff 10%,transparent);font-family:var(--mono);font-size:11.5px;color:#aeb8c6}
+.rail{display:flex;flex-direction:column;gap:12px;min-width:0}
+section.card{padding:13px 14px}
+h2{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--dim);
+  margin:0 0 10px;font-weight:600}
+label{display:block;font-size:12px;color:var(--dim);margin-bottom:3px}
+input,select,button{font-family:inherit;font-size:13px;color:var(--fg)}
+input[type=number],input[type=text],select{width:100%;padding:6px 8px;border:1px solid var(--line);
+  border-radius:6px;background:var(--bg);font-family:var(--mono)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.field{min-width:0;margin-bottom:9px}
+button{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:7px 11px;
+  cursor:pointer;font-weight:500}
+button:hover{border-color:var(--dim)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;width:100%;padding:9px;font-weight:600}
+button.primary:disabled{opacity:.45;cursor:not-allowed}
+.seg{display:flex;gap:0;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;border-radius:0;flex:1;padding:6px 4px;font-size:12px;background:transparent}
+.seg button[aria-pressed=true]{background:var(--mark);color:#fff}
+.mini{display:flex;gap:6px;flex-wrap:wrap}
+.mini button{padding:5px 9px;font-size:12px}
+table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12.5px;
+  font-variant-numeric:tabular-nums}
+td{padding:4px 0;vertical-align:baseline}
+td:first-child{color:var(--dim);font-family:var(--sans);font-size:12px;padding-right:8px}
+td:last-child{text-align:right;font-weight:500}
+.big{font-family:var(--mono);font-size:26px;font-weight:600;letter-spacing:-.02em;
+  font-variant-numeric:tabular-nums}
+.big span{font-size:14px;color:var(--dim);font-weight:400;margin-left:3px}
+.note{font-size:11.5px;line-height:1.45;padding:7px 9px;border-radius:6px;margin-top:9px;
+  border-left:3px solid var(--dim);background:color-mix(in srgb,var(--dim) 9%,transparent);color:var(--fg)}
+.note.warn{border-left-color:var(--warn);background:color-mix(in srgb,var(--warn) 13%,transparent)}
+.note.bad{border-left-color:var(--bad);background:color-mix(in srgb,var(--bad) 13%,transparent)}
+.note.good{border-left-color:var(--good);background:color-mix(in srgb,var(--good) 12%,transparent)}
+.hint{font-size:11.5px;color:var(--dim);margin-top:8px;line-height:1.45}
+kbd{font-family:var(--mono);font-size:10.5px;border:1px solid var(--line);border-bottom-width:2px;
+  border-radius:4px;padding:0 4px;background:var(--bg)}
+#ptList{font-family:var(--mono);font-size:11.5px;color:var(--dim);max-height:116px;overflow:auto;margin-top:7px}
+#ptList div{display:flex;justify-content:space-between;padding:1.5px 0;gap:8px}
+#ptList button{padding:0 5px;font-size:11px;line-height:1.5;border:0;background:transparent;color:var(--bad)}
+.empty{color:var(--dim);font-size:12px;font-style:italic}
+</style>
+
+<header>
+  <div>
+    <h1>Horizon Solver</h1>
+    <p class="sub">Recover observer altitude from the curvature of a horizon. Click points along the limb, supply the field of view, and the perspective conic does the rest.</p>
+  </div>
+  <button id="themeBtn" title="Toggle theme">Theme</button>
+</header>
+
+<main>
+  <div id="stageWrap">
+    <canvas id="stage"></canvas>
+    <div id="drop">
+      <strong>Drop an image here</strong>
+      <div>or paste from clipboard, or <button id="pickBtn" style="pointer-events:auto">choose a file</button></div>
+    </div>
+    <div class="bar">
+      <span id="zoomLbl">—</span>
+      <span id="posLbl"></span>
+      <span style="margin-left:auto" id="modeLbl"></span>
+    </div>
+  </div>
+
+  <div class="rail">
+    <section class="card">
+      <h2>Marking</h2>
+      <div class="seg" role="group">
+        <button id="mHor" aria-pressed="true">Horizon</button>
+        <button id="mObj" aria-pressed="false">Object</button>
+        <button id="mCrop" aria-pressed="false">Crop</button>
+      </div>
+      <div id="cropRow" hidden style="margin-top:8px">
+        <div class="mini">
+          <button id="applyCrop">Apply crop</button>
+          <button id="cancelCrop">Cancel</button>
+          <button id="resetCrop">Undo crop</button>
+        </div>
+        <div class="hint">Drag a box around the <strong>rendered frame only</strong> — exclude browser
+          chrome, toolbars and status bars. Cropping changes the field of view but not the focal length,
+          so once the image is just the camera frame, the FOV in degrees applies to it correctly and the
+          principal point becomes its centre.</div>
+      </div>
+      <div class="hint">Click to place. Drag a mark to move it. <kbd>Alt</kbd>+click or right-click removes.
+        Scroll to zoom, drag the background to pan. Spread points across the whole arc — the width of the
+        span is what pins the curvature.</div>
+      <div id="ptList"></div>
+      <div class="mini" style="margin-top:8px">
+        <button id="openBtn">Open image…</button>
+        <button id="clearPts">Clear marks</button>
+        <button id="fitView" title="Reset zoom and panning so the whole image fits in the view">Fit to window</button>
+        <button id="removeBtn">Remove image</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Camera</h2>
+      <div class="field">
+        <label for="fovKind">Field of view is given as</label>
+        <select id="fovKind">
+          <option value="H">Horizontal FOV (degrees)</option>
+          <option value="V">Vertical FOV (degrees)</option>
+          <option value="D">Diagonal FOV (degrees)</option>
+          <option value="F">Focal length (pixels)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="fovVal">Value</label>
+        <input type="number" id="fovVal" value="60" step="0.01">
+      </div>
+      <div class="row">
+        <div class="field"><label for="ppx">Principal x</label><input type="number" id="ppx" step="0.1"></div>
+        <div class="field"><label for="ppy">Principal y</label><input type="number" id="ppy" step="0.1"></div>
+      </div>
+      <div class="field" style="display:flex;align-items:center;gap:8px;justify-content:space-between">
+        <label for="yAxisBtn" style="margin:0">Y axis</label>
+        <button id="yAxisBtn" style="padding:4px 9px;font-size:12px">up, from bottom</button>
+      </div>
+      <div class="row">
+        <div class="field"><label for="radius">Planet radius (km)</label><input type="number" id="radius" value="6371" step="0.1"></div>
+        <div class="field"><label for="terrain">Horizon terrain (m)</label><input type="number" id="terrain" value="0" step="1"></div>
+      </div>
+      <div class="field">
+        <label for="noise">Click precision (± px)</label>
+        <input type="number" id="noise" value="1" step="0.1" min="0.1">
+      </div>
+      <div class="hint">The field of view is an <em>input</em>, not something the fit can recover: a wide lens on a
+        large horizon and a narrow lens on a small one produce the same curve. Altitude moves roughly
+        &minus;25&nbsp;km per +1&deg; of FOV error, so this is the number worth checking twice.</div>
+    </section>
+
+    <button class="primary" id="runBtn" disabled>Solve</button>
+    <section class="card" id="out"><h2>Result</h2><p class="empty">Load an image and mark at least five horizon points.</p></section>
+  </div>
+</main>
+
+<input type="file" id="file" accept="image/*" hidden>
+
+<script>
+const R_DEFAULT = 6371000;
+const $ = s => document.querySelector(s);
+
+/* ---------- geometry: the perspective horizon conic ----------
+   A ray grazes the globe when  d-hat . zenith = -sin(gamma).  Squaring gives
+   F = -sin^2 g x^2 + (cos^2 d - sin^2 g) y^2 - f sin(2d) y + f^2(sin^2 d - sin^2 g)
+   Only theta, gamma, delta are fitted; f is supplied.                        */
+function conicF(x, y, g, d, f){
+  const sg = Math.sin(g), cd = Math.cos(d), sd = Math.sin(d);
+  return -sg*sg*x*x + (cd*cd - sg*sg)*y*y - f*Math.sin(2*d)*y + f*f*(sd*sd - sg*sg);
+}
+function conicGrad(x, y, g, d, f){
+  const sg = Math.sin(g), cd = Math.cos(d);
+  return [-2*sg*sg*x, 2*(cd*cd - sg*sg)*y - f*Math.sin(2*d)];
+}
+// image pixel -> camera frame (x right, y up), principal point removed, roll undone
+function toCam(px, py, ppx, ppy, th){
+  const rx = px - ppx, ry = ppy - py, c = Math.cos(th), s = Math.sin(th);
+  return [c*rx + s*ry, -s*rx + c*ry];
+}
+function fromCam(x, y, ppx, ppy, th){
+  const c = Math.cos(th), s = Math.sin(th);
+  return [ppx + (c*x - s*y), ppy - (s*x + c*y)];
+}
+const sigmoid = v => 1/(1 + Math.exp(-Math.max(-30, Math.min(30, v))));
+const unpack = p => [p[0], Math.acos(sigmoid(p[1])), Math.acos(sigmoid(p[2]))];
+const logitCos = a => { const c = Math.min(1-1e-9, Math.max(1e-9, Math.cos(a))); return Math.log(c/(1-c)); };
+
+function residuals(p, pts, ppx, ppy, f){
+  const [th, g, d] = unpack(p), out = new Array(pts.length);
+  for (let i = 0; i < pts.length; i++){
+    const [x, y] = toCam(pts[i][0], pts[i][1], ppx, ppy, th);
+    const F = conicF(x, y, g, d, f), G = conicGrad(x, y, g, d, f);
+    const n = Math.hypot(G[0], G[1]);
+    const v = F / Math.max(n, 1e-12);
+    out[i] = isFinite(v) ? v : 1e8;          // Sampson distance, in pixels
+  }
+  return out;
+}
+function cost(r){ let s = 0; for (const v of r) s += v*v; return s; }
+
+function solve3(A, b){                        // 3x3 with partial pivoting
+  const M = [[A[0][0],A[0][1],A[0][2],b[0]],[A[1][0],A[1][1],A[1][2],b[1]],[A[2][0],A[2][1],A[2][2],b[2]]];
+  for (let c = 0; c < 3; c++){
+    let piv = c;
+    for (let r2 = c+1; r2 < 3; r2++) if (Math.abs(M[r2][c]) > Math.abs(M[piv][c])) piv = r2;
+    if (Math.abs(M[piv][c]) < 1e-14) return null;
+    [M[c], M[piv]] = [M[piv], M[c]];
+    for (let r2 = 0; r2 < 3; r2++){
+      if (r2 === c) continue;
+      const k = M[r2][c]/M[c][c];
+      for (let c2 = c; c2 < 4; c2++) M[r2][c2] -= k*M[c][c2];
+    }
+  }
+  return [M[0][3]/M[0][0], M[1][3]/M[1][1], M[2][3]/M[2][2]];
+}
+
+function lm(p0, pts, ppx, ppy, f){
+  let p = p0.slice(), r = residuals(p, pts, ppx, ppy, f), c = cost(r), lam = 1e-3;
+  for (let it = 0; it < 220; it++){
+    const J = [];                              // numerical Jacobian, 3 columns
+    for (let k = 0; k < 3; k++){
+      const h = Math.max(1e-6, Math.abs(p[k])*1e-6), q = p.slice(); q[k] += h;
+      const rq = residuals(q, pts, ppx, ppy, f);
+      J.push(rq.map((v, i) => (v - r[i])/h));
+    }
+    const A = [[0,0,0],[0,0,0],[0,0,0]], b = [0,0,0];
+    for (let a = 0; a < 3; a++){
+      for (let bb = 0; bb < 3; bb++){ let s = 0; for (let i = 0; i < r.length; i++) s += J[a][i]*J[bb][i]; A[a][bb] = s; }
+      let s = 0; for (let i = 0; i < r.length; i++) s += J[a][i]*r[i]; b[a] = -s;
+    }
+    let ok = false;
+    for (let t = 0; t < 6; t++){
+      const Ad = A.map((row, i) => row.map((v, j) => i === j ? v*(1+lam) + 1e-12 : v));
+      const dp = solve3(Ad, b);
+      if (!dp){ lam *= 10; continue; }
+      const q = [p[0]+dp[0], p[1]+dp[1], p[2]+dp[2]];
+      const rq = residuals(q, pts, ppx, ppy, f), cq = cost(rq);
+      if (cq < c){ p = q; r = rq; c = cq; lam = Math.max(lam/8, 1e-12); ok = true; break; }
+      lam *= 10;
+    }
+    if (!ok) break;
+  }
+  return {p, cost: c, rms: Math.sqrt(c/pts.length)};
+}
+
+function fit(pts, ppx, ppy, f){
+  const gSeeds = [2, 6, 14, 30, 50, 70, 85].map(v => v*Math.PI/180);
+  const dSeeds = [2, 6, 14, 30, 50, 70, 85].map(v => v*Math.PI/180);
+  const tSeeds = [0, 0.09, -0.09, Math.PI];
+  let best = null;
+  for (const t of tSeeds) for (const g of gSeeds) for (const d of dSeeds){
+    const res = lm([t, logitCos(g), logitCos(d)], pts, ppx, ppy, f);
+    if (!best || res.cost < best.cost) best = res;
+  }
+  if (!best) return null;
+  const [th, g, d] = unpack(best.p);
+  return {theta: th, gamma: g, delta: d, rms: best.rms, cost: best.cost};
+}
+
+function altitude(g, R){ return R*(1/Math.cos(g) - 1); }
+
+// object pixel -> slant and ground distance, by ray-sphere intersection
+function objectDist(px, py, ppx, ppy, th, g, d, f, R){
+  const h = altitude(g, R);
+  const o = [0, Math.cos(d), -Math.sin(d)];
+  const Cs = [-(R+h)*o[0], -(R+h)*o[1], -(R+h)*o[2]];
+  const [x, y] = toCam(px, py, ppx, ppy, th);
+  const n = Math.hypot(x, y, f), v = [x/n, y/n, f/n];
+  const bq = -2*(v[0]*Cs[0] + v[1]*Cs[1] + v[2]*Cs[2]);
+  const cq = Cs[0]*Cs[0] + Cs[1]*Cs[1] + Cs[2]*Cs[2] - R*R;
+  const disc = bq*bq - 4*cq;
+  if (disc < 0) return null;
+  const t = (-bq - Math.sqrt(disc))/2;
+  if (t <= 0) return null;
+  const P = [t*v[0], t*v[1], t*v[2]];
+  const u1 = [(P[0]-Cs[0])/R, (P[1]-Cs[1])/R, (P[2]-Cs[2])/R];
+  const nc = Math.hypot(Cs[0], Cs[1], Cs[2]), u2 = [-Cs[0]/nc, -Cs[1]/nc, -Cs[2]/nc];
+  const dot = Math.max(-1, Math.min(1, u1[0]*u2[0] + u1[1]*u2[1] + u1[2]*u2[2]));
+  return {slant: t, ground: R*Math.acos(dot)};
+}
+
+function sagitta(pts){
+  const a = pts[0], b = pts[pts.length-1];
+  const tx = b[0]-a[0], ty = b[1]-a[1], L = Math.hypot(tx, ty) || 1;
+  let m = 0;
+  for (const p of pts) m = Math.max(m, Math.abs(tx*(p[1]-a[1]) - ty*(p[0]-a[0]))/L);
+  return m;
+}
+
+/* ---------- state ---------- */
+let img = null, origImg = null, pts = [], objPt = null, mode = 'h';
+let view = {s: 1, x: 0, y: 0}, drag = null, lastFit = null, cursor = null, cropRect = null;
+let yUp = true;                       // display only; internal coords stay y-down
+const yDisp = y => (img && yUp) ? img.height - y : y;   // its own inverse
+const cv = $('#stage'), ctx = cv.getContext('2d');
+
+function focal(){
+  const k = $('#fovKind').value, v = parseFloat($('#fovVal').value);
+  if (!img || !isFinite(v)) return NaN;
+  if (k === 'F') return v;
+  const ext = k === 'H' ? img.width : k === 'V' ? img.height : Math.hypot(img.width, img.height);
+  return (ext/2)/Math.tan(v*Math.PI/360);
+}
+const PP = () => [parseFloat($('#ppx').value), yDisp(parseFloat($('#ppy').value))];
+
+function resize(){
+  const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+  cv.width = Math.round(r.width*dpr); cv.height = Math.round(r.height*dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+function fitView(){
+  if (!img) return;
+  const r = cv.getBoundingClientRect();
+  view.s = Math.min(r.width/img.width, r.height/img.height)*0.96;
+  view.x = (r.width - img.width*view.s)/2;
+  view.y = (r.height - img.height*view.s)/2;
+  draw();
+}
+const toScreen = (x, y) => [x*view.s + view.x, y*view.s + view.y];
+const toImage = (x, y) => [(x - view.x)/view.s, (y - view.y)/view.s];
+
+function draw(){
+  const r = cv.getBoundingClientRect();
+  ctx.clearRect(0, 0, r.width, r.height);
+  if (!img) return;
+  ctx.imageSmoothingEnabled = view.s < 3;
+  ctx.drawImage(img, view.x, view.y, img.width*view.s, img.height*view.s);
+
+  if (lastFit){                                   // fitted conic, both branches
+    const {theta: th, gamma: g, delta: d} = lastFit, f = lastFit.f;
+    const [ppx, ppy] = lastFit.pp;
+    const sg2 = Math.sin(g)*Math.sin(g), cd2 = Math.cos(d)*Math.cos(d), sd2 = Math.sin(d)*Math.sin(d);
+    const A = -sg2, B = cd2 - sg2;
+    const C = -f*Math.sin(2*d), D = f*f*(sd2 - sg2);
+    const span = Math.hypot(img.width, img.height);
+    for (const branch of [0, 1]){
+      ctx.beginPath(); let started = false;
+      for (let xp = -span; xp <= span; xp += span/700){
+        const cc = A*xp*xp + D, disc = C*C - 4*B*cc;
+        if (disc < 0 || Math.abs(B) < 1e-12){ started = false; continue; }
+        const yp = (-C + (branch ? -1 : 1)*Math.sqrt(disc))/(2*B);
+        const [ix, iy] = fromCam(xp, yp, ppx, ppy, th);
+        const [sx, sy] = toScreen(ix, iy);
+        if (sx < -4000 || sx > r.width+4000 || sy < -4000 || sy > r.height+4000){ started = false; continue; }
+        if (!started){ ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
+      }
+      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+      ctx.lineWidth = 1.8; ctx.stroke();
+    }
+    const [px, py] = toScreen(ppx, ppy);          // principal point
+    ctx.strokeStyle = 'rgba(160,170,185,.75)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(px-7, py); ctx.lineTo(px+7, py);
+    ctx.moveTo(px, py-7); ctx.lineTo(px, py+7); ctx.stroke();
+  }
+
+  if (cropRect){                                  // dim everything outside the box
+    const [a, b] = toScreen(cropRect.x, cropRect.y);
+    const w = cropRect.w*view.s, h2 = cropRect.h*view.s;
+    ctx.save();
+    ctx.fillStyle = 'rgba(8,10,14,.62)';
+    ctx.beginPath();
+    ctx.rect(0, 0, r.width, r.height);
+    ctx.rect(a, b, w, h2);
+    ctx.fill('evenodd');
+    ctx.restore();
+    ctx.strokeStyle = '#f0f3f8'; ctx.lineWidth = 1.25;
+    ctx.setLineDash([5, 4]); ctx.strokeRect(a, b, w, h2); ctx.setLineDash([]);
+    ctx.font = '600 11px ' + getComputedStyle(document.documentElement).getPropertyValue('--mono');
+    const t = `${Math.round(cropRect.w)} × ${Math.round(cropRect.h)}`;
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 3;
+    ctx.strokeText(t, a + 5, b - 6); ctx.fillText(t, a + 5, b - 6);
+  }
+
+  const cs = getComputedStyle(document.documentElement);
+  pts.forEach((p, i) => mark(p, cs.getPropertyValue('--mark').trim(), String(i+1)));
+  if (objPt) mark(objPt, cs.getPropertyValue('--obj').trim(), 'obj');
+  function mark(p, col, lbl){
+    const [sx, sy] = toScreen(p[0], p[1]);
+    ctx.beginPath(); ctx.arc(sx, sy, 5.5, 0, 7); ctx.fillStyle = col; ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.font = '600 10px ' + cs.getPropertyValue('--mono');
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 2.5;
+    ctx.strokeText(lbl, sx+8, sy-6); ctx.fillText(lbl, sx+8, sy-6);
+  }
+
+  if (cursor && view.s < 8){                      // loupe for precise placement
+    const L = 96, Z = 8, m = 14;
+    let lx = cursor[0] + m, ly = cursor[1] + m;
+    if (lx + L > r.width) lx = cursor[0] - L - m;
+    if (ly + L > r.height) ly = cursor[1] - L - m;
+    const [ix, iy] = toImage(cursor[0], cursor[1]);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(lx, ly, L, L); ctx.clip();
+    ctx.fillStyle = '#000'; ctx.fillRect(lx, ly, L, L);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, lx - ix*Z + L/2, ly - iy*Z + L/2, img.width*Z, img.height*Z);
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(255,255,255,.65)'; ctx.lineWidth = 1;
+    ctx.strokeRect(lx+.5, ly+.5, L, L);
+    ctx.beginPath();
+    ctx.moveTo(lx+L/2, ly+L/2-7); ctx.lineTo(lx+L/2, ly+L/2+7);
+    ctx.moveTo(lx+L/2-7, ly+L/2); ctx.lineTo(lx+L/2+7, ly+L/2);
+    ctx.strokeStyle = 'rgba(255,90,60,.95)'; ctx.stroke();
+  }
+}
+
+function hitTest(ix, iy){
+  const tol = 9/view.s;
+  for (let i = pts.length-1; i >= 0; i--)
+    if (Math.hypot(pts[i][0]-ix, pts[i][1]-iy) < tol) return {kind: 'h', i};
+  if (objPt && Math.hypot(objPt[0]-ix, objPt[1]-iy) < tol) return {kind: 'o'};
+  return null;
+}
+
+cv.addEventListener('pointerdown', e => {
+  if (!img) return;
+  const r = cv.getBoundingClientRect(), sx = e.clientX-r.left, sy = e.clientY-r.top;
+  const [ix, iy] = toImage(sx, sy), hit = hitTest(ix, iy);
+  if (e.button === 2 || e.altKey){
+    if (hit){ if (hit.kind === 'h') pts.splice(hit.i, 1); else objPt = null; refresh(); }
+    return;
+  }
+  if (e.button === 1 || e.shiftKey){ drag = {pan: true, x: sx, y: sy}; cv.setPointerCapture(e.pointerId); return; }
+  if (hit){ drag = {move: hit}; cv.setPointerCapture(e.pointerId); return; }
+  if (mode === 'c'){
+    drag = {crop: true, x0: ix, y0: iy};
+    cropRect = {x: ix, y: iy, w: 0, h: 0};
+    cv.setPointerCapture(e.pointerId); draw(); return;
+  }
+  if (ix < 0 || iy < 0 || ix > img.width || iy > img.height){
+    drag = {pan: true, x: sx, y: sy}; cv.setPointerCapture(e.pointerId); return;
+  }
+  if (mode === 'h'){ pts.push([ix, iy]); pts.sort((a, b) => a[0]-b[0]); }
+  else objPt = [ix, iy];
+  refresh();
+});
+cv.addEventListener('pointermove', e => {
+  const r = cv.getBoundingClientRect(), sx = e.clientX-r.left, sy = e.clientY-r.top;
+  cursor = [sx, sy];
+  if (img){
+    const [ix, iy] = toImage(sx, sy);
+    $('#posLbl').textContent = `x ${ix.toFixed(1)}  y ${yDisp(iy).toFixed(1)}`;
+  }
+  if (drag && drag.crop){
+    const [ix, iy] = toImage(sx, sy);
+    const x0 = Math.max(0, Math.min(drag.x0, ix)), y0 = Math.max(0, Math.min(drag.y0, iy));
+    const x1 = Math.min(img.width, Math.max(drag.x0, ix)), y1 = Math.min(img.height, Math.max(drag.y0, iy));
+    cropRect = {x: x0, y: y0, w: Math.max(0, x1-x0), h: Math.max(0, y1-y0)};
+    draw(); return;
+  }
+  if (drag && drag.pan){ view.x += sx-drag.x; view.y += sy-drag.y; drag.x = sx; drag.y = sy; draw(); return; }
+  if (drag && drag.move){
+    const [ix, iy] = toImage(sx, sy);
+    if (drag.move.kind === 'h') pts[drag.move.i] = [ix, iy]; else objPt = [ix, iy];
+    draw(); renderPts(); return;
+  }
+  draw();
+});
+cv.addEventListener('pointerup', e => {
+  if (drag && drag.move && drag.move.kind === 'h'){ pts.sort((a, b) => a[0]-b[0]); refresh(); }
+  if (drag && drag.crop && cropRect && (cropRect.w < 12 || cropRect.h < 12)) cropRect = null;
+  drag = null; try{ cv.releasePointerCapture(e.pointerId); }catch(_){}
+});
+cv.addEventListener('pointerleave', () => { cursor = null; draw(); });
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('wheel', e => {
+  if (!img) return;
+  e.preventDefault();
+  const r = cv.getBoundingClientRect(), sx = e.clientX-r.left, sy = e.clientY-r.top;
+  const [ix, iy] = toImage(sx, sy);
+  view.s = Math.max(0.03, Math.min(60, view.s*Math.exp(-e.deltaY*0.0016)));
+  view.x = sx - ix*view.s; view.y = sy - iy*view.s;
+  draw(); $('#zoomLbl').textContent = (view.s*100).toFixed(0) + '%';
+}, {passive: false});
+
+function renderPts(){
+  const el = $('#ptList');
+  if (!pts.length && !objPt){ el.innerHTML = '<div class="empty">no marks yet</div>'; return; }
+  el.innerHTML = '';
+  pts.forEach((p, i) => {
+    const d = document.createElement('div');
+    d.innerHTML = `<span>${i+1}&nbsp; ${p[0].toFixed(1)}, ${yDisp(p[1]).toFixed(1)}</span>`;
+    const b = document.createElement('button'); b.textContent = '×'; b.title = 'remove';
+    b.onclick = () => { pts.splice(i, 1); refresh(); };
+    d.appendChild(b); el.appendChild(d);
+  });
+  if (objPt){
+    const d = document.createElement('div');
+    d.innerHTML = `<span style="color:var(--obj)">obj&nbsp; ${objPt[0].toFixed(1)}, ${yDisp(objPt[1]).toFixed(1)}</span>`;
+    const b = document.createElement('button'); b.textContent = '×';
+    b.onclick = () => { objPt = null; refresh(); };
+    d.appendChild(b); el.appendChild(d);
+  }
+}
+function refresh(){ renderPts(); $('#runBtn').disabled = pts.length < 5; draw(); }
+
+function loadImage(src){
+  const im = new Image();
+  im.onload = () => {
+    img = im; origImg = null; pts = []; objPt = null; lastFit = null; cropRect = null;
+    $('#ppx').value = (img.width/2).toFixed(1);
+    $('#ppy').value = (img.height/2).toFixed(1);
+    $('#drop').classList.add('hide');
+    fitView(); refresh();
+    $('#zoomLbl').textContent = (view.s*100).toFixed(0) + '%';
+  };
+  im.src = src;
+}
+$('#file').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const rd = new FileReader(); rd.onload = () => loadImage(rd.result); rd.readAsDataURL(f);
+});
+$('#pickBtn').onclick = () => $('#file').click();
+['dragover','drop'].forEach(k => document.addEventListener(k, e => e.preventDefault()));
+document.addEventListener('drop', e => {
+  const f = e.dataTransfer.files[0];
+  if (f && f.type.startsWith('image/')){ const rd = new FileReader(); rd.onload = () => loadImage(rd.result); rd.readAsDataURL(f); }
+});
+document.addEventListener('paste', e => {
+  for (const it of e.clipboardData.items)
+    if (it.type.startsWith('image/')){ const rd = new FileReader(); rd.onload = () => loadImage(rd.result); rd.readAsDataURL(it.getAsFile()); }
+});
+
+function setMode(m, lbl){
+  mode = m;
+  $('#mHor').ariaPressed = String(m === 'h');
+  $('#mObj').ariaPressed = String(m === 'o');
+  $('#mCrop').ariaPressed = String(m === 'c');
+  $('#cropRow').hidden = m !== 'c';
+  if (m !== 'c'){ cropRect = null; }
+  $('#modeLbl').textContent = lbl;
+  draw();
+}
+$('#mHor').onclick = () => setMode('h', 'placing horizon points');
+$('#mObj').onclick = () => setMode('o', 'placing object');
+$('#mCrop').onclick = () => setMode('c', 'drag a box around the rendered frame');
+
+$('#yAxisBtn').onclick = () => {
+  const internal = yDisp(parseFloat($('#ppy').value));   // decode with current setting
+  yUp = !yUp;
+  $('#yAxisBtn').textContent = yUp ? 'up, from bottom' : 'down, from top';
+  if (isFinite(internal)) $('#ppy').value = yDisp(internal).toFixed(1);
+  renderPts();
+};
+
+$('#cancelCrop').onclick = () => { cropRect = null; draw(); };
+$('#resetCrop').onclick = () => {
+  if (!origImg) return;
+  img = origImg; origImg = null; cropRect = null; pts = []; objPt = null; lastFit = null;
+  $('#ppx').value = (img.width/2).toFixed(1); $('#ppy').value = (img.height/2).toFixed(1);
+  fitView(); refresh();
+};
+$('#applyCrop').onclick = () => {
+  if (!img || !cropRect || cropRect.w < 12 || cropRect.h < 12) return;
+  const x0 = Math.round(cropRect.x), y0 = Math.round(cropRect.y);
+  const w = Math.round(cropRect.w), h = Math.round(cropRect.h);
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  c.getContext('2d').drawImage(img, x0, y0, w, h, 0, 0, w, h);
+  if (!origImg) origImg = img;
+  img = c;
+  pts = pts.map(p => [p[0]-x0, p[1]-y0]).filter(p => p[0] >= 0 && p[1] >= 0 && p[0] <= w && p[1] <= h);
+  if (objPt){
+    objPt = [objPt[0]-x0, objPt[1]-y0];
+    if (objPt[0] < 0 || objPt[1] < 0 || objPt[0] > w || objPt[1] > h) objPt = null;
+  }
+  cropRect = null; lastFit = null;
+  $('#ppx').value = (w/2).toFixed(1); $('#ppy').value = (h/2).toFixed(1);
+  setMode('h', 'placing horizon points');
+  fitView(); refresh();
+  $('#zoomLbl').textContent = (view.s*100).toFixed(0) + '%';
+};
+$('#clearPts').onclick = () => { pts = []; objPt = null; lastFit = null; refresh(); };
+$('#fitView').onclick = () => { fitView(); $('#zoomLbl').textContent = (view.s*100).toFixed(0) + '%'; };
+$('#openBtn').onclick = () => { $('#file').value = ''; $('#file').click(); };
+$('#removeBtn').onclick = () => {
+  img = null; origImg = null; pts = []; objPt = null; lastFit = null;
+  cursor = null; cropRect = null;
+  $('#file').value = '';
+  $('#drop').classList.remove('hide');
+  $('#ppx').value = ''; $('#ppy').value = '';
+  $('#zoomLbl').textContent = '—'; $('#posLbl').textContent = '';
+  out('<h2>Result</h2><p class="empty">Load an image and mark at least five horizon points.</p>');
+  refresh();
+};
+$('#themeBtn').onclick = () => {
+  const cur = document.documentElement.getAttribute('data-theme');
+  const dark = cur ? cur === 'dark' : matchMedia('(prefers-color-scheme:dark)').matches;
+  document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark');
+  draw();
+};
+
+$('#runBtn').onclick = () => {
+  const f = focal(), [ppx, ppy] = PP(), R = parseFloat($('#radius').value)*1000;
+  const noise = Math.max(0.01, parseFloat($('#noise').value) || 1);
+  const terrain = parseFloat($('#terrain').value) || 0;
+  if (!isFinite(f) || f <= 0 || !isFinite(R) || R <= 0){ out('<p class="note bad">Check the field of view and planet radius.</p>'); return; }
+
+  const res = fit(pts, ppx, ppy, f);
+  if (!res){ out('<p class="note bad">The fit did not converge. Check that the points really follow one horizon arc.</p>'); return; }
+  lastFit = {...res, f, pp: [ppx, ppy]};
+
+  const h = altitude(res.gamma, R);
+  const L = Math.sqrt(h*(2*R + h));
+  const sag = sagitta(pts);
+  const worst = 340*noise/Math.max(sag, 1e-9);
+  const med = 79*noise/Math.max(sag, 1e-9);
+  const hCorr = h + terrain;
+  const ellipse = Math.cos(res.delta) < Math.sin(res.gamma);
+  let obj = null;
+  if (objPt) obj = objectDist(objPt[0], objPt[1], ppx, ppy, res.theta, res.gamma, res.delta, f, R);
+
+  // v is already in km; format only, never rescale
+  const km = v => v >= 1000 ? v.toLocaleString(undefined, {maximumFractionDigits: 0})
+                            : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+  let html = `<h2>Result</h2>
+    <div class="big">${km(h/1000)}<span>km altitude</span></div>
+    <table>
+      <tr><td>Horizon half-angle γ</td><td>${(res.gamma*180/Math.PI).toFixed(4)}°</td></tr>
+      <tr><td>Camera depression δ</td><td>${(res.delta*180/Math.PI).toFixed(4)}°</td></tr>
+      <tr><td>Roll θ</td><td>${(res.theta*180/Math.PI).toFixed(3)}°</td></tr>
+      <tr><td>Focal length (input)</td><td>${f.toFixed(1)} px</td></tr>
+      <tr><td>Distance to horizon</td><td>${km(L/1000)} km</td></tr>
+      <tr><td>Conic type</td><td>${ellipse ? 'ellipse' : 'hyperbola'}</td></tr>
+      <tr><td>Fit residual (RMS)</td><td>${res.rms.toFixed(3)} px</td></tr>
+      <tr><td>Arc sagitta</td><td>${sag.toFixed(1)} px</td></tr>
+      <tr><td>Expected error</td><td>±${med.toFixed(1)}% typ, ${worst.toFixed(1)}% worst</td></tr>
+    </table>`;
+
+  if (obj) html += `<table style="margin-top:7px;border-top:1px solid var(--line);padding-top:5px">
+      <tr><td>Object ground distance</td><td>${km(obj.ground/1000)} km</td></tr>
+      <tr><td>Object slant distance</td><td>${km(obj.slant/1000)} km</td></tr></table>`;
+  else if (objPt) html += `<p class="note warn">The object ray misses the globe, so it is above the horizon rather than on the surface. No ground distance.</p>`;
+
+  if (terrain !== 0) html += `<p class="note">Terrain-corrected altitude <strong>${km(hCorr/1000)} km</strong>. A horizon that grazes ground of elevation <em>e</em> reads low by almost exactly <em>e</em>, so the correction is simply additive.</p>`;
+
+  if (sag < 17) html += `<p class="note bad"><strong>Too straight to quote.</strong> At ${sag.toFixed(0)} px of bow the worst case is ±${worst.toFixed(0)}%. This arc does not carry enough curvature to pin γ.</p>`;
+  else if (sag < 68) html += `<p class="note warn">A 5% claim needs about 68 px of bow; this arc has ${sag.toFixed(0)} px. Treat the figure as indicative.</p>`;
+  else html += `<p class="note good">${sag.toFixed(0)} px of bow supports a claim to roughly ${worst.toFixed(0)}%.</p>`;
+
+  if (res.rms > 2.5) html += `<p class="note warn">Residual of ${res.rms.toFixed(1)} px is high. The marks may not all lie on one horizon, or the drawing may not correspond to a consistent camera.</p>`;
+
+  html += `<p class="hint">γ, δ and roll are fitted; the focal length is supplied and never recovered. If the horizon is land rather than sea, enter its elevation above.</p>`;
+  out(html);
+  draw();
+};
+function out(h){ $('#out').innerHTML = h; }
+
+new ResizeObserver(resize).observe(cv);
+addEventListener('resize', resize);
+$('#mHor').click();
+refresh();
+resize();
+</script>
+
+</body></html>
