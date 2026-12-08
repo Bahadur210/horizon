@@ -1,4 +1,16 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{color-scheme:light;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0;font:14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+img{max-width:100%}
+[hidden]{display:none!important}
+</style>
 <title>Horizon Solver</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
@@ -92,6 +104,8 @@ kbd{font-family:var(--mono);font-size:10.5px;border:1px solid var(--line);border
 .empty{color:var(--dim);font-size:12px;font-style:italic}
 </style>
 
+</head>
+<body>
 <header>
   <div>
     <h1>Horizon Solver</h1>
@@ -183,6 +197,26 @@ kbd{font-family:var(--mono);font-size:10.5px;border:1px solid var(--line);border
 
     <button class="primary" id="runBtn" disabled>Solve</button>
     <section class="card" id="out"><h2>Result</h2><p class="empty">Load an image and mark at least five horizon points.</p></section>
+
+    <section class="card">
+      <h2>Share a measurement</h2>
+      <div class="mini">
+        <button id="copyBtn">Copy measurement</button>
+        <button id="pasteToggle">Load one…</button>
+      </div>
+      <div class="hint">Copies the result <em>and every input that produced it</em> — points, field of
+        view, principal point, radius, terrain. Paste it in a thread and anyone can reload the exact
+        marks on the same image and check the number, or move a point and see what it costs.</div>
+      <div id="pasteBox" hidden style="margin-top:8px">
+        <textarea id="pasteArea" rows="5" placeholder="Paste a measurement block here"
+          style="width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;
+                 background:var(--bg);font-family:var(--mono);font-size:11px;resize:vertical"></textarea>
+        <div class="mini" style="margin-top:6px">
+          <button id="loadBtn">Load marks</button>
+        </div>
+        <div id="loadMsg" class="hint"></div>
+      </div>
+    </section>
   </div>
 </main>
 
@@ -675,9 +709,96 @@ $('#runBtn').onclick = () => {
 
   html += `<p class="hint">γ, δ and roll are fitted; the focal length is supplied and never recovered. If the horizon is land rather than sea, enter its elevation above.</p>`;
   out(html);
+  lastRun = {...res, h, L, sag, f, pp: [ppx, ppy], R, terrain, noise,
+             W: img.width, H: img.height,
+             pts: pts.map(p => [p[0], p[1]]),
+             obj: objPt ? [objPt[0], objPt[1]] : null, objRes: obj};
   draw();
 };
 function out(h){ $('#out').innerHTML = h; }
+
+/* ---------- sharing a measurement ----------
+   Human-readable summary plus one machine-readable line. Points are always
+   written y-down (image convention) so the block means the same thing however
+   the Y-axis display happens to be set.                                      */
+let lastRun = null;
+
+function measurementText(){
+  if (!lastRun) return null;
+  const r = lastRun, n2 = v => (Math.round(v*100)/100);
+  const d = {v: 1, w: r.W, h: r.H, f: n2(r.f), pp: [n2(r.pp[0]), n2(r.pp[1])],
+             pts: r.pts.map(p => [n2(p[0]), n2(p[1])]),
+             obj: r.obj ? [n2(r.obj[0]), n2(r.obj[1])] : null,
+             R: r.R/1000, terr: r.terrain, noise: r.noise};
+  const L = [];
+  L.push('HORIZON SOLVER — measurement');
+  L.push(`altitude      ${(r.h/1000).toFixed(2)} km`);
+  L.push(`gamma         ${(r.gamma*180/Math.PI).toFixed(4)}°`);
+  L.push(`delta         ${(r.delta*180/Math.PI).toFixed(4)}°`);
+  L.push(`roll          ${(r.theta*180/Math.PI).toFixed(3)}°`);
+  L.push(`horizon dist  ${(r.L/1000).toFixed(1)} km`);
+  if (r.objRes) L.push(`object ground ${(r.objRes.ground/1000).toFixed(1)} km`);
+  L.push('');
+  L.push(`image         ${r.W} × ${r.H} px`);
+  L.push(`focal length  ${r.f.toFixed(1)} px  (input, not fitted)`);
+  L.push(`principal pt  ${r.pp[0].toFixed(1)}, ${r.pp[1].toFixed(1)}`);
+  L.push(`planet radius ${(r.R/1000).toFixed(1)} km`);
+  if (r.terrain) L.push(`terrain       ${r.terrain} m`);
+  L.push(`click precis. ±${r.noise} px`);
+  L.push('');
+  L.push(`sagitta       ${r.sag.toFixed(1)} px`);
+  L.push(`fit residual  ${r.rms.toFixed(3)} px RMS`);
+  L.push(`error bar     ±${(79*r.noise/r.sag).toFixed(1)}% typical, ${(340*r.noise/r.sag).toFixed(1)}% worst`);
+  L.push('');
+  L.push('horizon points (x, y — y measured DOWN from the top edge):');
+  r.pts.forEach((p, i) => L.push(`  ${String(i+1).padStart(2)}  ${p[0].toFixed(1)}, ${p[1].toFixed(1)}`));
+  if (r.obj) L.push(`  obj  ${r.obj[0].toFixed(1)}, ${r.obj[1].toFixed(1)}`);
+  L.push('');
+  L.push('data: ' + JSON.stringify(d));
+  return L.join('\n');
+}
+
+$('#copyBtn').onclick = async () => {
+  const t = measurementText();
+  if (!t){ $('#loadMsg').textContent = 'Solve something first.'; $('#pasteBox').hidden = false; return; }
+  try {
+    await navigator.clipboard.writeText(t);
+    $('#copyBtn').textContent = 'Copied';
+    setTimeout(() => { $('#copyBtn').textContent = 'Copy measurement'; }, 1400);
+  } catch (_) {
+    // clipboard refused: show the text so it can be selected by hand
+    $('#pasteBox').hidden = false;
+    $('#pasteArea').value = t;
+    $('#pasteArea').select();
+    $('#loadMsg').textContent = 'Clipboard blocked — the text is selected above, copy it manually.';
+  }
+};
+$('#pasteToggle').onclick = () => { $('#pasteBox').hidden = !$('#pasteBox').hidden; };
+
+$('#loadBtn').onclick = () => {
+  const raw = $('#pasteArea').value;
+  const m = raw.match(/data:\s*(\{[\s\S]*\})/);
+  let d;
+  try { d = JSON.parse(m ? m[1] : raw); }
+  catch (_) { $('#loadMsg').textContent = 'Could not read that — paste the whole block, including the data: line.'; return; }
+  if (!d || !Array.isArray(d.pts)){ $('#loadMsg').textContent = 'No points found in that block.'; return; }
+  if (!img){ $('#loadMsg').textContent = 'Load the image first, then the marks.'; return; }
+  const notes = [];
+  if (d.w !== img.width || d.h !== img.height)
+    notes.push(`the block was made on a ${d.w}×${d.h} image but this one is ${img.width}×${img.height} — coordinates will not line up`);
+  pts = d.pts.map(p => [p[0], p[1]]);
+  objPt = d.obj ? [d.obj[0], d.obj[1]] : null;
+  if (isFinite(d.f)){ $('#fovKind').value = 'F'; $('#fovVal').value = d.f; }
+  if (Array.isArray(d.pp)){ $('#ppx').value = d.pp[0].toFixed(1); $('#ppy').value = yDisp(d.pp[1]).toFixed(1); }
+  if (isFinite(d.R)) $('#radius').value = d.R;
+  if (isFinite(d.terr)) $('#terrain').value = d.terr;
+  if (isFinite(d.noise)) $('#noise').value = d.noise;
+  lastFit = null;
+  refresh();
+  $('#loadMsg').textContent = notes.length
+    ? 'Loaded ' + pts.length + ' points. Warning: ' + notes.join('; ') + '.'
+    : 'Loaded ' + pts.length + ' points and the camera settings. Press Solve to reproduce.';
+};
 
 new ResizeObserver(resize).observe(cv);
 addEventListener('resize', resize);
@@ -686,4 +807,5 @@ refresh();
 resize();
 </script>
 
-</body></html>
+</body>
+</html>
